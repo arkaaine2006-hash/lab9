@@ -142,6 +142,7 @@ input::placeholder{color:var(--dim);font-style:italic}
 .tb div b{font-size:23px;line-height:1.2;font-weight:500;overflow-wrap:anywhere;padding-right:70px}
 .stamp{position:absolute;right:22px;bottom:24px;width:78px;height:78px;border-radius:50%;border:2px solid #b23a66;color:#b23a66;display:grid;place-items:center;font-style:italic;font-size:28px;transform:rotate(-14deg);box-shadow:0 0 0 4px rgba(178,58,102,.1)}
 .tb .stamp{padding:0}
+#copy.sent{opacity:.92;pointer-events:none}
 #note{min-height:1.5em;color:var(--soft);font-size:17px;font-style:italic;margin:0;max-width:30ch}
 #manual{width:min(100%,380px);min-height:100px;font:inherit;font-size:17px;border-radius:16px;padding:12px;background:rgba(18,6,13,.7);color:var(--ink);border:1px solid var(--rose)}
 .link{background:none;border:0;color:var(--soft);text-decoration:underline;text-underline-offset:4px;min-height:44px;font-size:17px;font-style:italic}
@@ -327,7 +328,7 @@ body.haspl .scr{padding-bottom:96px}}
       <div class="stamp">да</div>
     </div>
   </div>
-  <button class="btn" id="copy" type="button">Скопировать ответ</button>
+  <button class="btn" id="copy" type="button">Отправить ответ</button>
   <p id="note"></p>
   <textarea id="manual" readonly hidden></textarea>
   <button class="link" id="back" type="button">Изменить выбор</button>
@@ -870,10 +871,18 @@ function flee() {
   no.style.left = x + "px"; no.style.top = y + "px";
 }
 no.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") flee(); });
-no.addEventListener("pointerdown", e => { e.preventDefault(); flee(); });
+let noTouchAt = 0, yesDown = false;
+no.addEventListener("pointerdown", e => { e.preventDefault(); noTouchAt = performance.now(); yesDown = false; flee(); });
+no.addEventListener("touchstart", e => { noTouchAt = performance.now(); if (e.cancelable) e.preventDefault(); }, {passive: false});
+yes.addEventListener("pointerdown", () => { yesDown = performance.now() - noTouchAt > 450; });
+document.addEventListener("pointercancel", () => { yesDown = false; });
 no.addEventListener("click", e => { e.preventDefault(); if (e.detail === 0) flee(); });
-yes.addEventListener("click", () => {
+yes.addEventListener("click", e => {
   if (answered) return;
+  /* засчитываем только нажатие, которое началось на самой «Да» и не сразу после касания «Нет» */
+  const kb = e.detail === 0, ok = kb || (yesDown && performance.now() - noTouchAt > 450);
+  yesDown = false;
+  if (!ok) return;
   answered = true;
   $("#s2").classList.add("chosen");
   /* «Нет» тихо исчезает на месте, а не прыгает обратно к «Да» */
@@ -980,17 +989,18 @@ $("#places-" + (placesAll.length - 1)).addEventListener("click", () => setTimeou
 custom.addEventListener("input", check);
 
 function answer() { return "Да! Пойду с тобой на свидание.\nКуда: " + placeText() + "\nКогда: " + dayText(); }
-/* Ответ тихо уходит Сергею на почту; если сети нет, ничего не показываем */
+/* Ответ уходит Сергею на почту по кнопке «Отправить ответ» */
 const MAIL_TO = "https://formsubmit.co/ajax/arkaaine2006@gmail.com";
-let lastSent = "";
-function sendAnswer() {
+let sentKey = "", sending = false;
+const choiceKey = () => placeText() + "|" + dayText();
+function postAnswer() {
   const data = {"место": placeText(), "день": DAYS[day] ? DAYS[day].v : "", "время": TIMES[time] ? TIMES[time].t : "", "ответ": answer(), "_subject": "Ответ Софы: lab9", "_template": "table", "_captcha": "false"};
-  const key = data["место"] + "|" + data["день"] + "|" + data["время"];
-  if (key === lastSent) return;
-  lastSent = key;
-  try {
-    fetch(MAIL_TO, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(data), keepalive: true}).catch(() => { lastSent = ""; });
-  } catch (e) { lastSent = ""; }
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : 0;
+  return fetch(MAIL_TO, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(data), signal: ctl ? ctl.signal : undefined})
+    .then(r => r.ok ? r.json().catch(() => ({})) : Promise.reject())
+    .then(j => { clearTimeout(tm); if (j && (j.success === false || j.success === "false")) throw 0; })
+    .catch(e => { clearTimeout(tm); throw e; });
 }
 const note = $("#note"), manual = $("#manual");
 const NOTE = note.textContent;
@@ -1000,7 +1010,7 @@ done.addEventListener("click", () => {
   $("#tDay").textContent = cap(dayText());
   note.textContent = NOTE; manual.hidden = true;
   SFX.ticket();
-  sendAnswer();
+  resetSend();
   go("s4");
   for (let i = 0; i < 8; i++) setTimeout(meteor, i * 200);
 });
@@ -1010,15 +1020,31 @@ function legacyCopy(t) {
   manual.hidden = false; manual.value = t; manual.select();
   let ok = false;
   try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-  if (ok) { manual.hidden = true; note.textContent = "Скопировано"; }
-  else note.textContent = "Не получилось скопировать само. Выдели текст ниже и скопируй.";
+  if (ok) { manual.hidden = true; note.textContent = "Не получилось отправить, ответ скопирован. Перешли его мне 💌"; }
+  else note.textContent = "Не получилось отправить. Скопируй ответ ниже и перешли его мне.";
 }
-$("#copy").addEventListener("click", () => {
-  SFX.pop();
+const copyBtn = $("#copy");
+function showSent() { copyBtn.textContent = "Ответ отправлен 💌"; copyBtn.classList.add("sent"); copyBtn.disabled = true; manual.hidden = true; note.textContent = ""; }
+function resetSend() {
+  if (sentKey && sentKey === choiceKey()) { showSent(); return; }
+  copyBtn.textContent = "Отправить ответ"; copyBtn.classList.remove("sent"); copyBtn.disabled = false;
+}
+/* если отправить не вышло, ответ копируется, чтобы его можно было переслать */
+function copyFallback() {
   const t = answer();
-  try {
-    navigator.clipboard.writeText(t).then(() => { manual.hidden = true; note.textContent = "Скопировано"; }, () => legacyCopy(t));
-  } catch (e) { legacyCopy(t); }
+  copyBtn.textContent = "Отправить ответ"; copyBtn.disabled = false;
+  const done2 = () => { manual.hidden = true; note.textContent = "Не получилось отправить, ответ скопирован. Перешли его мне 💌"; };
+  try { navigator.clipboard.writeText(t).then(done2, () => legacyCopy(t)); } catch (e) { legacyCopy(t); }
+}
+copyBtn.addEventListener("click", () => {
+  if (sending) return;
+  const key = choiceKey();
+  if (sentKey === key) { showSent(); return; }
+  SFX.pop();
+  sending = true; copyBtn.disabled = true; copyBtn.textContent = "Отправляю…"; note.textContent = "";
+  let p;
+  try { p = postAnswer(); } catch (e) { p = Promise.reject(e); }
+  p.then(() => { sentKey = key; showSent(); }, copyFallback).then(() => { sending = false; });
 });
 }
 </script>
