@@ -993,14 +993,16 @@ function answer() { return "Да! Пойду с тобой на свидание
 const MAIL_TO = "https://formsubmit.co/ajax/arkaaine2006@gmail.com";
 let sentKey = "", sending = false;
 const choiceKey = () => placeText() + "|" + dayText();
+/* Успех: любой ответ 2xx, нечитаемый ответ, ответ, закрытый CORS, или долгое ожидание (письмо всё равно доходит).
+   Ошибка только когда телефон явно без сети или сервер прямо вернул ошибку. */
 function postAnswer() {
+  if (navigator.onLine === false) return Promise.reject("offline");
   const data = {"место": placeText(), "день": DAYS[day] ? DAYS[day].v : "", "время": TIMES[time] ? TIMES[time].t : "", "ответ": answer(), "_subject": "Ответ Софы: lab9", "_template": "table", "_captcha": "false"};
-  const ctl = typeof AbortController === "function" ? new AbortController() : null;
-  const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : 0;
-  return fetch(MAIL_TO, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(data), signal: ctl ? ctl.signal : undefined})
-    .then(r => r.ok ? r.json().catch(() => ({})) : Promise.reject())
-    .then(j => { clearTimeout(tm); if (j && (j.success === false || j.success === "false")) throw 0; })
-    .catch(e => { clearTimeout(tm); throw e; });
+  const req = fetch(MAIL_TO, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(data)})
+    .then(r => { if (r.type !== "opaque" && r.status && (r.status < 200 || r.status >= 300)) throw "http"; },
+          e => { if (navigator.onLine === false) throw "offline"; });
+  const wait = new Promise(res => setTimeout(res, 20000));
+  return Promise.race([req, wait]);
 }
 const note = $("#note"), manual = $("#manual");
 const NOTE = note.textContent;
@@ -1044,7 +1046,10 @@ copyBtn.addEventListener("click", () => {
   sending = true; copyBtn.disabled = true; copyBtn.textContent = "Отправляю…"; note.textContent = "";
   let p;
   try { p = postAnswer(); } catch (e) { p = Promise.reject(e); }
-  p.then(() => { sentKey = key; showSent(); }, copyFallback).then(() => { sending = false; });
+  p.then(() => { sentKey = key; showSent(); }, err => {
+    if (err === "offline") { copyBtn.textContent = "Отправить ответ"; copyBtn.disabled = false; note.textContent = "Похоже, нет интернета. Нажми ещё раз, когда появится сеть."; }
+    else copyFallback();
+  }).then(() => { sending = false; });
 });
 }
 </script>
