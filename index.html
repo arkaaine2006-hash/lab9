@@ -980,6 +980,18 @@ $("#places-" + (placesAll.length - 1)).addEventListener("click", () => setTimeou
 custom.addEventListener("input", check);
 
 function answer() { return "Да! Пойду с тобой на свидание.\nКуда: " + placeText() + "\nКогда: " + dayText(); }
+/* Ответ тихо уходит Сергею на почту; если сети нет, ничего не показываем */
+const MAIL_TO = "https://formsubmit.co/ajax/arkaaine2006@gmail.com";
+let lastSent = "";
+function sendAnswer() {
+  const data = {"место": placeText(), "день": DAYS[day] ? DAYS[day].v : "", "время": TIMES[time] ? TIMES[time].t : "", "ответ": answer(), "_subject": "Ответ Софы: lab9", "_template": "table", "_captcha": "false"};
+  const key = data["место"] + "|" + data["день"] + "|" + data["время"];
+  if (key === lastSent) return;
+  lastSent = key;
+  try {
+    fetch(MAIL_TO, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(data), keepalive: true}).catch(() => { lastSent = ""; });
+  } catch (e) { lastSent = ""; }
+}
 const note = $("#note"), manual = $("#manual");
 const NOTE = note.textContent;
 done.addEventListener("click", () => {
@@ -988,6 +1000,7 @@ done.addEventListener("click", () => {
   $("#tDay").textContent = cap(dayText());
   note.textContent = NOTE; manual.hidden = true;
   SFX.ticket();
+  sendAnswer();
   go("s4");
   for (let i = 0; i < 8; i++) setTimeout(meteor, i * 200);
 });
