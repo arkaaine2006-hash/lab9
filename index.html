@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Лигай лабораторная 9</title>
 <meta name="description" content="Лабораторная работа №9. Веб-страница.">
 <meta property="og:type" content="website">
@@ -25,7 +25,11 @@
 :root{color-scheme:dark;--ink:#f7eef2;--soft:#c4a5b5;--dim:#8e6f80;--rose:#f1a3bd;--rose2:#d4628c;--line:rgba(241,163,189,.36);--glass:rgba(255,222,234,.085)}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0}
+html,body{height:100%;margin:0;overscroll-behavior:none}
+/* страница сама никуда не прокручивается: в браузере Телеграма свайп не тянет и не закрывает окно */
+html{overflow:hidden}
+body{position:fixed;inset:0;width:100%}
+#s1,#s1 *{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{background:#12060d radial-gradient(ellipse 120% 80% at 50% 28%,#3b1429 0%,#1d0914 52%,#0c0408 100%) fixed;color:var(--ink);font:500 19px/1.5 "Cormorant Garamond",Georgia,"Times New Roman",serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 .scr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px max(18px,5vw);overflow-y:auto;text-align:center;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s linear .45s}
@@ -75,6 +79,18 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--rose);outline-o
 #phrase.in{opacity:1;transform:none;transition:opacity .8s ease,transform .8s cubic-bezier(.2,.7,.2,1)}
 #count{color:var(--dim);font-size:16px;margin:0;font-style:italic}
 #next{visibility:hidden}
+/* Экран со звёздами всегда целиком в окне телефона: звёзды занимают то место, что осталось */
+#s1{--pf:clamp(20px,min(6.6vw,3.7dvh),30px);--pp:clamp(10px,1.6dvh,18px);gap:clamp(6px,1.5dvh,12px);justify-content:flex-start;overflow:hidden;padding-top:max(16px,env(safe-area-inset-top))}
+#s1 h1{font-size:clamp(32px,min(11vw,6.4dvh),58px)}
+#s1 .dv{margin:0;flex:none}
+#s1 #field{flex:1 1 0;min-height:0;width:100%;max-width:440px;margin:0;display:flex;align-items:center;justify-content:center;container-type:size}
+#s1 #field svg{width:min(100%,44dvh)}
+@supports (width:1cqh){#s1 #field svg{width:min(100%,calc(100cqh * 40 / 35))}}
+#s1 .card{flex:none;min-height:0;height:calc(var(--pf) * 3.6 + 26px + var(--pp) * 2);padding:var(--pp) 20px;gap:4px}
+#s1 #phrase{font-size:var(--pf)}
+#s1 #count{font-size:15px;line-height:1.4}
+#s1 .btn{flex:none;min-height:clamp(42px,6.4dvh,52px);padding-top:6px;padding-bottom:6px;font-size:clamp(18px,2.8dvh,21px)}
+@media (max-height:720px){#s1 h1 em{display:inline}}
 #next.show{visibility:visible;animation:rise .8s both}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 .row{display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:22px}
@@ -194,7 +210,7 @@ input::placeholder{color:var(--dim);font-style:italic}
 .tm{display:none}
 .ctr{gap:2px}.ctr button{width:30px;height:30px}.ctr #plPlay{width:36px;height:36px}.ctr #plPlay svg{width:15px;height:15px}
 .vol{margin:0}
-body.haspl .scr{padding-bottom:124px}}
+body.haspl .scr{padding-bottom:96px}}
 .scr.on>:not(.wrap),.scr.on .wrap>*{animation:rise 1s cubic-bezier(.2,.7,.2,1) backwards}
 .scr.on>:nth-child(2),.scr.on .wrap>:nth-child(2){animation-delay:.15s}
 .scr.on>:nth-child(3),.scr.on .wrap>:nth-child(3){animation-delay:.3s}
@@ -813,6 +829,18 @@ svgF.addEventListener("pointercancel", lift);
 svgF.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!started) start(); else connect(); } });
 mark();
 
+/* Движение пальца гасим везде, кроме мест, которые правда прокручиваются (барабаны, длинный экран).
+   Так в браузере Телеграма рисование созвездия не утягивает и не закрывает страницу. */
+function scrollsY(el) {
+  for (; el && el !== document.body; el = el.parentElement) {
+    if (el.closest && el.closest("#s1")) return false;
+    const o = getComputedStyle(el).overflowY;
+    if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight + 1) return true;
+  }
+  return false;
+}
+document.addEventListener("touchmove", e => { if (e.target.closest && e.target.closest("input")) return; if (e.cancelable && (e.touches.length > 1 || !scrollsY(e.target))) e.preventDefault(); }, {passive: false});
+document.addEventListener("gesturestart", e => e.preventDefault());
 function go(id) {
   document.querySelectorAll(".scr").forEach(s => s.classList.toggle("on", s.id === id));
   const s = $("#" + id); s.scrollTop = 0;
